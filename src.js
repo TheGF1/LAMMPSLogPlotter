@@ -4,6 +4,8 @@ columns = {}
 currentXValues = []
 curveStyles = {}
 
+var PRESETS_STORAGE_KEY = "lammps_plotter_presets_v1"
+
 var COLOR_OPTIONS = [
 	{ label: "Automático", value: "" },
 	{ label: "Azul", value: "#1f77b4" },
@@ -28,6 +30,20 @@ var SIZE_OPTIONS = [
 ]
 
 var SMOOTH_WINDOWS = [5, 9, 15, 21, 31, 51, 101, 201]
+var TITLE_FONT_SIZES = [12, 14, 16, 18, 20, 22, 24, 28]
+var TICK_FONT_SIZES = [10, 12, 13, 14, 16, 18, 20, 24]
+var LEGEND_FONT_SIZES = [10, 12, 13, 14, 16, 18, 20, 22]
+
+var LEGEND_POSITIONS = [
+	{ label: "Arriba afuera (horizontal)", value: "top-out" },
+	{ label: "Abajo afuera (horizontal)", value: "bottom-out" },
+	{ label: "Derecha afuera (vertical)", value: "right-out" },
+	{ label: "Arriba derecha (dentro)", value: "top-right" },
+	{ label: "Arriba izquierda (dentro)", value: "top-left" },
+	{ label: "Abajo derecha (dentro)", value: "bottom-right" },
+	{ label: "Abajo izquierda (dentro)", value: "bottom-left" },
+	{ label: "Ocultar leyenda", value: "none" }
+]
 
 function injectCustomStyles() {
 	if (document.getElementById("lammps-custom-ui-style")) return
@@ -35,20 +51,34 @@ function injectCustomStyles() {
 	style.id = "lammps-custom-ui-style"
 	style.innerHTML = [
 		".lp-panel { background: #f8f9fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 10px 14px; margin: 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #1f2328; }",
-		".lp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 6px 0; }",
+		".lp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; }",
 		".lp-row + .lp-row { border-top: 1px solid #e5e8eb; margin-top: 4px; padding-top: 8px; }",
-		".lp-group { display: inline-flex; align-items: center; gap: 6px; }",
+		".lp-group { display: inline-flex; align-items: center; gap: 5px; }",
 		".lp-label { font-weight: 600; color: #333; }",
 		".lp-panel select, .lp-panel input[type='text'] { padding: 3px 6px; border: 1px solid #bfc6ce; border-radius: 4px; background: #fff; font-size: 13px; }",
 		".lp-btn { padding: 4px 10px; border: 1px solid #bfc6ce; border-radius: 4px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; color: #1f2328; }",
 		".lp-btn:hover { background: #eef1f4; }",
 		".lp-btn-primary { background: #0969da; color: #fff; border-color: #0969da; }",
 		".lp-btn-primary:hover { background: #0757b8; }",
+		".lp-btn-success { background: #1a7f37; color: #fff; border-color: #1a7f37; }",
+		".lp-btn-success:hover { background: #14632a; }",
+		".lp-btn-danger { color: #cf222e; border-color: #d0d7de; }",
+		".lp-btn-danger:hover { background: #ffebe9; border-color: #cf222e; }",
 		".lp-cols { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }",
 		".lp-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }",
 		"#summary { font-family: monospace; font-size: 13px; margin-top: 8px; line-height: 1.5; }"
 	].join("\n")
 	document.head.appendChild(style)
+}
+
+function getColLabel(colName) {
+	if (!colName) return ""
+	if (colName === "linenumber") return "Line number"
+	var st = curveStyles[colName]
+	if (st && st.alias && st.alias.trim() !== "") {
+		return st.alias.trim()
+	}
+	return colName
 }
 
 createColumns = function() {
@@ -186,38 +216,129 @@ function getSelectedSize() {
 
 function syncStyleControls() {
 	var colEl = document.getElementById("styleCol")
+	var aliasEl = document.getElementById("styleAlias")
 	var colorEl = document.getElementById("styleColor")
 	var widthEl = document.getElementById("styleWidth")
 	if (!colEl || !colorEl || !widthEl) return
 
 	var col = colEl.value
-	var st = curveStyles[col] || { color: "", width: 2 }
+	var st = curveStyles[col] || { color: "", width: 2, alias: "" }
+	if (aliasEl) aliasEl.value = st.alias || ""
 	colorEl.value = st.color || ""
 	widthEl.value = String(st.width || 2)
 }
 
 function onCurveStyleChange() {
 	var colEl = document.getElementById("styleCol")
+	var aliasEl = document.getElementById("styleAlias")
 	var colorEl = document.getElementById("styleColor")
 	var widthEl = document.getElementById("styleWidth")
 	if (!colEl || !colorEl || !widthEl) return
 
 	var col = colEl.value
 	curveStyles[col] = {
+		alias: aliasEl ? aliasEl.value : "",
 		color: colorEl.value,
 		width: parseInt(widthEl.value, 10) || 2
 	}
 	updateChart()
 }
 
+function buildLegendAndMargins(dims, titleFontSize, tickFontSize, legendPos, legendFontSize, hasRightAxis) {
+	var xAxisSpace = Math.round(tickFontSize * 1.5 + titleFontSize * 1.7 + 16)
+	var yAxisSpace = Math.max(65, Math.round(tickFontSize * 3.2 + titleFontSize * 1.8 + 16))
+	var y2AxisSpace = hasRightAxis ? Math.max(70, Math.round(tickFontSize * 3.2 + titleFontSize * 1.8 + 16)) : 30
+
+	var marginT = 30
+	var marginB = xAxisSpace
+	var marginL = yAxisSpace
+	var marginR = y2AxisSpace
+
+	var showLegend = legendPos !== "none"
+	var legendCfg = {
+		font: { size: legendFontSize }
+	}
+
+	if (legendPos === "top-out") {
+		var topLegendSpace = Math.round(legendFontSize * 2.2 + 16)
+		marginT = Math.max(35, topLegendSpace + 12)
+		legendCfg.orientation = "h"
+		legendCfg.x = 0.5
+		legendCfg.y = 1.02
+		legendCfg.xanchor = "center"
+		legendCfg.yanchor = "bottom"
+	} else if (legendPos === "bottom-out") {
+		var bottomLegendSpace = Math.round(legendFontSize * 2.2 + 18)
+		marginB = xAxisSpace + bottomLegendSpace
+		var plotH = Math.max(150, dims.h - marginT - marginB)
+		legendCfg.orientation = "h"
+		legendCfg.x = 0.5
+		legendCfg.y = -(xAxisSpace / plotH)
+		legendCfg.xanchor = "center"
+		legendCfg.yanchor = "top"
+	} else if (legendPos === "right-out") {
+		var rightLegendSpace = Math.max(145, Math.round(legendFontSize * 10 + 30))
+		marginR = y2AxisSpace + rightLegendSpace
+		var plotW = Math.max(200, dims.w - marginL - marginR)
+		legendCfg.orientation = "v"
+		legendCfg.x = 1 + ((hasRightAxis ? y2AxisSpace : 10) / plotW)
+		legendCfg.y = 1
+		legendCfg.xanchor = "left"
+		legendCfg.yanchor = "top"
+	} else if (legendPos === "top-right") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.98
+		legendCfg.y = 0.98
+		legendCfg.xanchor = "right"
+		legendCfg.yanchor = "top"
+		legendCfg.bgcolor = "rgba(255,255,255,0.86)"
+		legendCfg.bordercolor = "#d0d7de"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "top-left") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.02
+		legendCfg.y = 0.98
+		legendCfg.xanchor = "left"
+		legendCfg.yanchor = "top"
+		legendCfg.bgcolor = "rgba(255,255,255,0.86)"
+		legendCfg.bordercolor = "#d0d7de"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "bottom-right") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.98
+		legendCfg.y = 0.02
+		legendCfg.xanchor = "right"
+		legendCfg.yanchor = "bottom"
+		legendCfg.bgcolor = "rgba(255,255,255,0.86)"
+		legendCfg.bordercolor = "#d0d7de"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "bottom-left") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.02
+		legendCfg.y = 0.02
+		legendCfg.xanchor = "left"
+		legendCfg.yanchor = "bottom"
+		legendCfg.bgcolor = "rgba(255,255,255,0.86)"
+		legendCfg.bordercolor = "#d0d7de"
+		legendCfg.borderwidth = 1
+	}
+
+	return {
+		showlegend: showLegend,
+		legend: legendCfg,
+		margin: { t: marginT, r: marginR, b: marginB, l: marginL }
+	}
+}
+
 var hasPlottedOnce = false
 updateChart = function() {
 	var inputEl = document.getElementById("input")
 	if (inputEl) {
-		localStorage.setItem('input', inputEl.value)
+		try { localStorage.setItem("input", inputEl.value) } catch (e) {}
 	}
 
 	var xaxis = document.getElementById("xaxis")
+	if (!xaxis) return
 	var yaxis2El = document.getElementById("yaxis2")
 	var rightCol = yaxis2El ? yaxis2El.value : ""
 
@@ -228,6 +349,18 @@ updateChart = function() {
 
 	var smoothMode = document.getElementById("smoothMode") ? document.getElementById("smoothMode").value : "none"
 	var smoothDisplay = document.getElementById("smoothDisplay") ? document.getElementById("smoothDisplay").value : "both"
+
+	var titleFontSize = document.getElementById("titleFontSize") ? parseInt(document.getElementById("titleFontSize").value, 10) : 16
+	var tickFontSize = document.getElementById("tickFontSize") ? parseInt(document.getElementById("tickFontSize").value, 10) : 13
+	var legendPos = document.getElementById("legendPos") ? document.getElementById("legendPos").value : "top-out"
+	var legendFontSize = document.getElementById("legendFontSize") ? parseInt(document.getElementById("legendFontSize").value, 10) : 13
+
+	var customXEl = document.getElementById("customXTitle")
+	var customYEl = document.getElementById("customYTitle")
+	var customY2El = document.getElementById("customY2Title")
+	var customXTitle = customXEl ? customXEl.value.trim() : ""
+	var customYTitle = customYEl ? customYEl.value.trim() : ""
+	var customY2Title = customY2El ? customY2El.value.trim() : ""
 
 	currentXValues = []
 	if (xaxis.value === "linenumber") {
@@ -240,15 +373,16 @@ updateChart = function() {
 	}
 
 	var datasets = []
-	var leftTitles = []
+	var leftCols = []
 
 	function pushSeriesTraces(header, axisId) {
 		var rawY = columns[header]
 		if (!rawY) return
-		var st = curveStyles[header] || { color: "", width: 2 }
+		var st = curveStyles[header] || { color: "", width: 2, alias: "" }
 		var lineStyle = { width: st.width }
 		if (st.color) lineStyle.color = st.color
 
+		var displayLabel = getColLabel(header)
 		var suffix = axisId === "y2" ? " [Der.]" : ""
 		var smoothedY = smoothMode !== "none" ? applySmoothing(rawY) : null
 
@@ -256,7 +390,7 @@ updateChart = function() {
 			datasets.push({
 				x: currentXValues,
 				y: rawY,
-				name: header + suffix,
+				name: displayLabel + suffix,
 				yaxis: axisId,
 				type: "scatter",
 				mode: "lines",
@@ -269,7 +403,7 @@ updateChart = function() {
 				datasets.push({
 					x: currentXValues,
 					y: rawY,
-					name: header + " (raw)" + suffix,
+					name: displayLabel + " (raw)" + suffix,
 					yaxis: axisId,
 					type: "scatter",
 					mode: "lines",
@@ -280,7 +414,7 @@ updateChart = function() {
 			datasets.push({
 				x: currentXValues,
 				y: smoothedY,
-				name: header + " (smooth)" + suffix,
+				name: displayLabel + " (smooth)" + suffix,
 				yaxis: axisId,
 				type: "scatter",
 				mode: "lines",
@@ -291,12 +425,13 @@ updateChart = function() {
 
 	for (var header in columns) {
 		if (columnEnabled(header) && header !== rightCol) {
-			leftTitles.push(header)
+			leftCols.push(header)
 			pushSeriesTraces(header, "y")
 		}
 	}
 
-	if (rightCol && columns[rightCol]) {
+	var hasRightAxis = Boolean(rightCol && columns[rightCol])
+	if (hasRightAxis) {
 		pushSeriesTraces(rightCol, "y2")
 	}
 
@@ -307,31 +442,40 @@ updateChart = function() {
 	plotDiv.style.width = dims.w + "px"
 	plotDiv.style.height = dims.h + "px"
 
-	var xAxisTitle = xaxis.value === "linenumber" ? "Line number" : xaxis.value
+	var xAxisTitle = customXTitle !== "" ? customXTitle : getColLabel(xaxis.value)
+	var yAxisTitle = customYTitle !== "" ? customYTitle : (leftCols.length === 1 ? getColLabel(leftCols[0]) : "")
+	var y2AxisTitle = customY2Title !== "" ? customY2Title : (hasRightAxis ? getColLabel(rightCol) : "")
+
+	var lm = buildLegendAndMargins(dims, titleFontSize, tickFontSize, legendPos, legendFontSize, hasRightAxis)
+
 	var layout = {
 		width: dims.w,
 		height: dims.h,
 		paper_bgcolor: "#ffffff",
 		plot_bgcolor: "#ffffff",
-		margin: { t: 25, r: rightCol ? 75 : 30, b: 55, l: 65 },
+		margin: lm.margin,
+		showlegend: lm.showlegend,
+		legend: lm.legend,
 		xaxis: {
-			title: xAxisTitle,
+			title: { text: xAxisTitle, font: { size: titleFontSize }, standoff: 10 },
+			tickfont: { size: tickFontSize },
 			type: isXLog ? "log" : "linear",
 			showgrid: showGrid,
 			zeroline: false
 		},
 		yaxis: {
-			title: leftTitles.length === 1 ? leftTitles[0] : "",
+			title: { text: yAxisTitle, font: { size: titleFontSize }, standoff: 10 },
+			tickfont: { size: tickFontSize },
 			type: isYLog ? "log" : "linear",
 			showgrid: showGrid,
 			zeroline: false
-		},
-		legend: { orientation: "h", y: 1.08 }
+		}
 	}
 
-	if (rightCol && columns[rightCol]) {
+	if (hasRightAxis) {
 		layout.yaxis2 = {
-			title: rightCol,
+			title: { text: y2AxisTitle, font: { size: titleFontSize }, standoff: 10 },
+			tickfont: { size: tickFontSize },
 			overlaying: "y",
 			side: "right",
 			type: isY2Log ? "log" : "linear",
@@ -401,12 +545,21 @@ updateSummary = function(xmin, xmax) {
 				var meanSquared = sumSquared / count
 				var variance = Math.max(0, meanSquared - mean * mean)
 				var tag = header === rightCol ? " [Der.]" : ""
-				summaryHtml += "<b>" + header + tag + "</b>: Mean = " + mean.toFixed(4)
+				var label = getColLabel(header)
+				var origHint = label !== header ? " (" + header + ")" : ""
+				summaryHtml += "<b>" + label + origHint + tag + "</b>: Mean = " + mean.toFixed(4)
 				summaryHtml += " &nbsp;|&nbsp; Stddev = " + Math.sqrt(variance).toFixed(4) + "<br>"
 			}
 		}
 	}
 	setContents("summary", summaryHtml)
+}
+
+function sanitizeCsvHeader(text) {
+	if (text.indexOf(",") > -1 || text.indexOf('"') > -1) {
+		return '"' + text.replace(/"/g, '""') + '"'
+	}
+	return text
 }
 
 function exportCSV(mode) {
@@ -418,7 +571,11 @@ function exportCSV(mode) {
 	var csvLines = []
 
 	if (mode === "all") {
-		csvLines.push(headers.join(","))
+		var allHeaders = []
+		for (var hIdx = 0; hIdx < headers.length; hIdx++) {
+			allHeaders.push(sanitizeCsvHeader(getColLabel(headers[hIdx])))
+		}
+		csvLines.push(allHeaders.join(","))
 		for (var r = 0; r < timesteps.length; r++) {
 			csvLines.push(timesteps[r].join(","))
 		}
@@ -426,7 +583,6 @@ function exportCSV(mode) {
 		return
 	}
 
-	// Modo "plotted": eje X + columnas activas + eje Y derecho (y columnas suavizadas si están activas)
 	var xaxisEl = document.getElementById("xaxis")
 	var xName = xaxisEl ? xaxisEl.value : "linenumber"
 	var yaxis2El = document.getElementById("yaxis2")
@@ -446,16 +602,18 @@ function exportCSV(mode) {
 		return
 	}
 
-	var outHeaders = [xName === "linenumber" ? "LineNumber" : xName]
+	var xHeaderLabel = xName === "linenumber" ? "LineNumber" : getColLabel(xName)
+	var outHeaders = [sanitizeCsvHeader(xHeaderLabel)]
 	var seriesArrays = [currentXValues]
 
 	for (var c = 0; c < selectedCols.length; c++) {
 		var colName = selectedCols[c]
-		outHeaders.push(colName)
+		var colLabel = getColLabel(colName)
+		outHeaders.push(sanitizeCsvHeader(colLabel))
 		seriesArrays.push(columns[colName])
 
 		if (smoothMode !== "none") {
-			outHeaders.push(colName + "_smooth")
+			outHeaders.push(sanitizeCsvHeader(colLabel + "_smooth"))
 			seriesArrays.push(applySmoothing(columns[colName]))
 		}
 	}
@@ -496,24 +654,255 @@ function downloadPlotImage(format) {
 	})
 }
 
+/* ==================== PRESETS ==================== */
+
+function captureCurrentState() {
+	var xaxisEl = document.getElementById("xaxis")
+	if (!xaxisEl) return null
+
+	var checkedCols = []
+	for (var i = 0; i < headers.length; i++) {
+		var chk = document.getElementById("chk_" + headers[i])
+		if (chk && chk.checked) checkedCols.push(headers[i])
+	}
+
+	var stylesCopy = {}
+	for (var key in curveStyles) {
+		if (curveStyles.hasOwnProperty(key)) {
+			stylesCopy[key] = {
+				color: curveStyles[key].color || "",
+				width: curveStyles[key].width || 2,
+				alias: curveStyles[key].alias || ""
+			}
+		}
+	}
+
+	return {
+		xaxis: xaxisEl.value,
+		yaxis2: document.getElementById("yaxis2") ? document.getElementById("yaxis2").value : "",
+		checkedCols: checkedCols,
+		inputProps: document.getElementById("input") ? document.getElementById("input").value : "",
+		xlog: document.getElementById("xlog") ? document.getElementById("xlog").checked : false,
+		ylog: document.getElementById("ylog") ? document.getElementById("ylog").checked : false,
+		y2log: document.getElementById("y2log") ? document.getElementById("y2log").checked : false,
+		showgrid: document.getElementById("showgrid") ? document.getElementById("showgrid").checked : true,
+		plotSize: document.getElementById("plotSize") ? parseInt(document.getElementById("plotSize").value, 10) : 1,
+		smoothMode: document.getElementById("smoothMode") ? document.getElementById("smoothMode").value : "none",
+		smoothWindow: document.getElementById("smoothWindow") ? parseInt(document.getElementById("smoothWindow").value, 10) : 15,
+		smoothDisplay: document.getElementById("smoothDisplay") ? document.getElementById("smoothDisplay").value : "both",
+		customXTitle: document.getElementById("customXTitle") ? document.getElementById("customXTitle").value : "",
+		customYTitle: document.getElementById("customYTitle") ? document.getElementById("customYTitle").value : "",
+		customY2Title: document.getElementById("customY2Title") ? document.getElementById("customY2Title").value : "",
+		titleFontSize: document.getElementById("titleFontSize") ? parseInt(document.getElementById("titleFontSize").value, 10) : 16,
+		tickFontSize: document.getElementById("tickFontSize") ? parseInt(document.getElementById("tickFontSize").value, 10) : 13,
+		legendPos: document.getElementById("legendPos") ? document.getElementById("legendPos").value : "top-out",
+		legendFontSize: document.getElementById("legendFontSize") ? parseInt(document.getElementById("legendFontSize").value, 10) : 13,
+		curveStyles: stylesCopy
+	}
+}
+
+function applyStateObject(state, skipUpdate) {
+	if (!state) return
+
+	var xaxisEl = document.getElementById("xaxis")
+	if (xaxisEl && state.xaxis) {
+		if (state.xaxis === "linenumber" || columns[state.xaxis]) {
+			xaxisEl.value = state.xaxis
+		}
+	}
+
+	var yaxis2El = document.getElementById("yaxis2")
+	if (yaxis2El) {
+		yaxis2El.value = (state.yaxis2 && columns[state.yaxis2]) ? state.yaxis2 : ""
+	}
+
+	for (var i = 0; i < headers.length; i++) {
+		var chk = document.getElementById("chk_" + headers[i])
+		if (chk) {
+			chk.checked = Array.isArray(state.checkedCols) && state.checkedCols.indexOf(headers[i]) > -1
+		}
+	}
+
+	if (document.getElementById("input") && state.inputProps !== undefined) {
+		document.getElementById("input").value = state.inputProps
+	}
+	if (document.getElementById("xlog")) document.getElementById("xlog").checked = Boolean(state.xlog)
+	if (document.getElementById("ylog")) document.getElementById("ylog").checked = Boolean(state.ylog)
+	if (document.getElementById("y2log")) document.getElementById("y2log").checked = Boolean(state.y2log)
+	if (document.getElementById("showgrid")) document.getElementById("showgrid").checked = state.showgrid !== undefined ? Boolean(state.showgrid) : true
+
+	if (document.getElementById("plotSize") && state.plotSize !== undefined) {
+		document.getElementById("plotSize").value = String(state.plotSize)
+	}
+	if (document.getElementById("smoothMode") && state.smoothMode) {
+		document.getElementById("smoothMode").value = state.smoothMode
+	}
+	if (document.getElementById("smoothWindow") && state.smoothWindow) {
+		document.getElementById("smoothWindow").value = String(state.smoothWindow)
+	}
+	if (document.getElementById("smoothDisplay") && state.smoothDisplay) {
+		document.getElementById("smoothDisplay").value = state.smoothDisplay
+	}
+	if (document.getElementById("customXTitle") && state.customXTitle !== undefined) {
+		document.getElementById("customXTitle").value = state.customXTitle
+	}
+	if (document.getElementById("customYTitle") && state.customYTitle !== undefined) {
+		document.getElementById("customYTitle").value = state.customYTitle
+	}
+	if (document.getElementById("customY2Title") && state.customY2Title !== undefined) {
+		document.getElementById("customY2Title").value = state.customY2Title
+	}
+	if (document.getElementById("titleFontSize") && state.titleFontSize) {
+		document.getElementById("titleFontSize").value = String(state.titleFontSize)
+	}
+	if (document.getElementById("tickFontSize") && state.tickFontSize) {
+		document.getElementById("tickFontSize").value = String(state.tickFontSize)
+	}
+	if (document.getElementById("legendPos") && state.legendPos) {
+		document.getElementById("legendPos").value = state.legendPos
+	}
+	if (document.getElementById("legendFontSize") && state.legendFontSize) {
+		document.getElementById("legendFontSize").value = String(state.legendFontSize)
+	}
+
+	if (state.curveStyles && typeof state.curveStyles === "object") {
+		curveStyles = {}
+		for (var col in state.curveStyles) {
+			if (state.curveStyles.hasOwnProperty(col)) {
+				curveStyles[col] = {
+					color: state.curveStyles[col].color || "",
+					width: state.curveStyles[col].width || 2,
+					alias: state.curveStyles[col].alias || ""
+				}
+			}
+		}
+	}
+
+	syncStyleControls()
+	if (!skipUpdate) {
+		updateChart()
+	}
+}
+
+function getSavedPresets() {
+	try {
+		var raw = localStorage.getItem(PRESETS_STORAGE_KEY)
+		return raw ? JSON.parse(raw) : {}
+	} catch (e) {
+		return {}
+	}
+}
+
+function setSavedPresets(presetsObj) {
+	try {
+		localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presetsObj))
+	} catch (e) {
+		alert("No se pudo guardar en localStorage del navegador.")
+	}
+}
+
+function refreshPresetSelect(selectedName) {
+	var sel = document.getElementById("presetSelect")
+	if (!sel) return
+	var presets = getSavedPresets()
+	var names = Object.keys(presets)
+
+	var html = '<option value="">-- Elegir preset --</option>'
+	for (var i = 0; i < names.length; i++) {
+		var isSel = selectedName && names[i] === selectedName ? " selected" : ""
+		html += '<option value="' + names[i].replace(/"/g, "&quot;") + '"' + isSel + '>' + names[i] + '</option>'
+	}
+	sel.innerHTML = html
+}
+
+function saveCurrentPreset() {
+	var sel = document.getElementById("presetSelect")
+	var defaultName = sel && sel.value ? sel.value : "Estilo LAMMPS"
+	var name = prompt("Nombre para guardar este preset:", defaultName)
+	if (!name || name.trim() === "") return
+	name = name.trim()
+
+	var state = captureCurrentState()
+	if (!state) return
+
+	var presets = getSavedPresets()
+	presets[name] = state
+	setSavedPresets(presets)
+	refreshPresetSelect(name)
+}
+
+function loadSelectedPreset() {
+	var sel = document.getElementById("presetSelect")
+	if (!sel || !sel.value) return
+	var presets = getSavedPresets()
+	if (presets[sel.value]) {
+		applyStateObject(presets[sel.value], false)
+	}
+}
+
+function deleteSelectedPreset() {
+	var sel = document.getElementById("presetSelect")
+	if (!sel || !sel.value) {
+		alert("Seleccioná primero un preset de la lista para borrarlo.")
+		return
+	}
+	var name = sel.value
+	if (!confirm('¿Borrar el preset "' + name + '"?')) return
+	var presets = getSavedPresets()
+	delete presets[name]
+	setSavedPresets(presets)
+	refreshPresetSelect("")
+}
+
+function exportPresetJSON() {
+	var state = captureCurrentState()
+	if (!state) return
+	var sel = document.getElementById("presetSelect")
+	var baseName = (sel && sel.value) ? sel.value.replace(/[^a-z0-9_\-]/gi, "_") : "lammps_preset"
+	triggerDownload(JSON.stringify(state, null, 2), baseName + ".json", "application/json;charset=utf-8;")
+}
+
+function importPresetJSON(event) {
+	var file = event.target.files && event.target.files[0]
+	if (!file) return
+	var reader = new FileReader()
+	reader.onload = function(e) {
+		try {
+			var parsed = JSON.parse(e.target.result)
+			var presetName = file.name.replace(/\.json$/i, "")
+			var presets = getSavedPresets()
+			presets[presetName] = parsed
+			setSavedPresets(presets)
+			refreshPresetSelect(presetName)
+			applyStateObject(parsed, false)
+		} catch (err) {
+			alert("El archivo JSON del preset no es válido.")
+		}
+	}
+	reader.readAsText(file)
+	event.target.value = ""
+}
+
+/* ==================== MENU BUILDER ==================== */
+
 createMenu = function() {
 	injectCustomStyles()
 
+	// Capturar configuración previa si ya había un menú cargado (útil al abrir otro .log)
+	var previousState = captureCurrentState()
+
 	var html = '<div class="lp-panel">'
 
-	// FILA 1: Ejes X/Y2, Selección de columnas y Exportación CSV
+	// FILA 1: Presets y Exportación CSV
 	html += '<div class="lp-row">'
-	html += '<span class="lp-group"><span class="lp-label">Eje X:</span> <select id="xaxis" onchange="updateChart()"><option value="linenumber">Line number</option>'
-	for (var i = 0; i < headers.length; i++) {
-		html += '<option value="' + headers[i] + '">' + headers[i] + '</option>'
-	}
-	html += '</select></span>'
-
-	html += '<span class="lp-group"><span class="lp-label">Eje Y derecho (2° eje):</span> <select id="yaxis2" onchange="updateChart()"><option value="">Ninguno</option>'
-	for (var i = 0; i < headers.length; i++) {
-		html += '<option value="' + headers[i] + '">' + headers[i] + '</option>'
-	}
-	html += '</select></span>'
+	html += '<span class="lp-group"><span class="lp-label">Presets:</span> '
+	html += '<select id="presetSelect" onchange="loadSelectedPreset()"><option value="">-- Elegir preset --</option></select>'
+	html += '<button type="button" class="lp-btn lp-btn-success" onclick="saveCurrentPreset()">Guardar</button>'
+	html += '<button type="button" class="lp-btn lp-btn-danger" onclick="deleteSelectedPreset()">Borrar</button>'
+	html += '<button type="button" class="lp-btn" onclick="exportPresetJSON()" title="Descargar preset para compartir">Exportar .json</button>'
+	html += '<button type="button" class="lp-btn" onclick="document.getElementById(\'presetFileInput\').click()" title="Cargar preset desde archivo .json">Importar .json</button>'
+	html += '<input type="file" id="presetFileInput" accept=".json" style="display:none" onchange="importPresetJSON(event)" />'
+	html += '</span>'
 
 	html += '<span class="lp-group">'
 	html += '<button type="button" class="lp-btn lp-btn-primary" onclick="exportCSV(\'plotted\')">Descargar CSV (Graficado)</button>'
@@ -521,44 +910,92 @@ createMenu = function() {
 	html += '</span>'
 	html += '</div>'
 
-	// FILA 1B: Checkboxes de columnas + filtro rápido Properties
+	// FILA 2: Ejes X/Y2 + Checkboxes de columnas + filtro Properties
 	html += '<div class="lp-row">'
+	html += '<span class="lp-group"><span class="lp-label">Eje X:</span> <select id="xaxis" onchange="updateChart()"><option value="linenumber">Line number</option>'
+	for (var i = 0; i < headers.length; i++) {
+		html += '<option value="' + headers[i] + '">' + headers[i] + '</option>'
+	}
+	html += '</select></span>'
+
+	html += '<span class="lp-group"><span class="lp-label">Eje Y derecho:</span> <select id="yaxis2" onchange="updateChart()"><option value="">Ninguno</option>'
+	for (var i = 0; i < headers.length; i++) {
+		html += '<option value="' + headers[i] + '">' + headers[i] + '</option>'
+	}
+	html += '</select></span>'
+
 	html += '<div class="lp-cols">'
 	for (var i = 0; i < headers.length; i++) {
 		html += '<label class="lp-chk"><input id="chk_' + headers[i] + '" type="checkbox" onchange="updateChart()" value="' + headers[i] + '"> ' + headers[i] + '</label>'
 	}
 	html += '<button type="button" class="lp-btn" onclick="clearSelection()">Limpiar</button>'
-	html += '<span class="lp-group" title="Escribí nombres de columnas separados por espacios"><span class="lp-label">Properties:</span> <input id="input" type="text" size="18" onchange="updateChart()" /></span>'
+	html += '<span class="lp-group" title="Escribí nombres de columnas separados por espacios"><span class="lp-label">Properties:</span> <input id="input" type="text" size="14" onchange="updateChart()" /></span>'
 	html += '</div>'
 	html += '</div>'
 
-	// FILA 2: Escalas Log, Grilla, Tamaño de ventana y Exportar PNG/JPG
+	// FILA 3: Rótulos personalizados de ejes y tamaños de fuente de ejes
+	html += '<div class="lp-row">'
+	html += '<span class="lp-group"><span class="lp-label">Título X:</span> <input id="customXTitle" type="text" size="13" placeholder="Automático" oninput="updateChart()" /></span>'
+	html += '<span class="lp-group"><span class="lp-label">Título Y:</span> <input id="customYTitle" type="text" size="13" placeholder="Automático" oninput="updateChart()" /></span>'
+	html += '<span class="lp-group"><span class="lp-label">Título Y2:</span> <input id="customY2Title" type="text" size="13" placeholder="Automático" oninput="updateChart()" /></span>'
+
+	html += '<span class="lp-group"><span class="lp-label">Fuente rótulos:</span> <select id="titleFontSize" onchange="updateChart()">'
+	for (var tf = 0; tf < TITLE_FONT_SIZES.length; tf++) {
+		var tfSel = TITLE_FONT_SIZES[tf] === 16 ? " selected" : ""
+		html += '<option value="' + TITLE_FONT_SIZES[tf] + '"' + tfSel + '>' + TITLE_FONT_SIZES[tf] + ' px</option>'
+	}
+	html += '</select></span>'
+
+	html += '<span class="lp-group"><span class="lp-label">Fuente números:</span> <select id="tickFontSize" onchange="updateChart()">'
+	for (var kf = 0; kf < TICK_FONT_SIZES.length; kf++) {
+		var kfSel = TICK_FONT_SIZES[kf] === 13 ? " selected" : ""
+		html += '<option value="' + TICK_FONT_SIZES[kf] + '"' + kfSel + '>' + TICK_FONT_SIZES[kf] + ' px</option>'
+	}
+	html += '</select></span>'
+	html += '</div>'
+
+	// FILA 4: Escalas Log, Grilla, Leyenda, Resolución e Imagen
 	html += '<div class="lp-row">'
 	html += '<label class="lp-chk"><input id="xlog" type="checkbox" onchange="updateChart()"> Log X</label>'
-	html += '<label class="lp-chk"><input id="ylog" type="checkbox" onchange="updateChart()"> Log Y (izq.)</label>'
-	html += '<label class="lp-chk"><input id="y2log" type="checkbox" onchange="updateChart()"> Log Y2 (der.)</label>'
-	html += '<label class="lp-chk"><input id="showgrid" type="checkbox" checked onchange="updateChart()"> Grilla (Grid)</label>'
+	html += '<label class="lp-chk"><input id="ylog" type="checkbox" onchange="updateChart()"> Log Y</label>'
+	html += '<label class="lp-chk"><input id="y2log" type="checkbox" onchange="updateChart()"> Log Y2</label>'
+	html += '<label class="lp-chk"><input id="showgrid" type="checkbox" checked onchange="updateChart()"> Grilla</label>'
+
+	html += '<span class="lp-group"><span class="lp-label">Leyenda:</span> <select id="legendPos" onchange="updateChart()">'
+	for (var lp = 0; lp < LEGEND_POSITIONS.length; lp++) {
+		html += '<option value="' + LEGEND_POSITIONS[lp].value + '">' + LEGEND_POSITIONS[lp].label + '</option>'
+	}
+	html += '</select>'
+
+	html += '<select id="legendFontSize" onchange="updateChart()" title="Tamaño fuente leyenda">'
+	for (var lf = 0; lf < LEGEND_FONT_SIZES.length; lf++) {
+		var lfSel = LEGEND_FONT_SIZES[lf] === 13 ? " selected" : ""
+		html += '<option value="' + LEGEND_FONT_SIZES[lf] + '"' + lfSel + '>' + LEGEND_FONT_SIZES[lf] + ' px</option>'
+	}
+	html += '</select></span>'
 
 	html += '<span class="lp-group"><span class="lp-label">Tamaño:</span> <select id="plotSize" onchange="updateChart()">'
 	for (var s = 0; s < SIZE_OPTIONS.length; s++) {
-		var sel = s === 1 ? ' selected' : ''
+		var sel = s === 1 ? " selected" : ""
 		html += '<option value="' + s + '"' + sel + '>' + SIZE_OPTIONS[s].label + '</option>'
 	}
 	html += '</select></span>'
 
 	html += '<span class="lp-group">'
-	html += '<button type="button" class="lp-btn" onclick="downloadPlotImage(\'png\')">Descargar PNG</button>'
-	html += '<button type="button" class="lp-btn" onclick="downloadPlotImage(\'jpeg\')">Descargar JPG</button>'
+	html += '<button type="button" class="lp-btn" onclick="downloadPlotImage(\'png\')">PNG</button>'
+	html += '<button type="button" class="lp-btn" onclick="downloadPlotImage(\'jpeg\')">JPG</button>'
 	html += '</span>'
 	html += '</div>'
 
-	// FILA 3: Estilo por curva (color / grosor) y Suavizado (Savitzky-Golay / Moving Average)
+	// FILA 5: Personalización por curva (Alias, Color, Grosor) y Suavizado
 	html += '<div class="lp-row">'
-	html += '<span class="lp-group"><span class="lp-label">Estilo curva:</span> <select id="styleCol" onchange="syncStyleControls()">'
+	html += '<span class="lp-group"><span class="lp-label">Columna:</span> <select id="styleCol" onchange="syncStyleControls()">'
 	for (var i = 0; i < headers.length; i++) {
 		html += '<option value="' + headers[i] + '">' + headers[i] + '</option>'
 	}
 	html += '</select>'
+
+	html += '<span class="lp-label">Alias:</span> <input id="styleAlias" type="text" size="14" placeholder="Ej: U (eV/atom)" oninput="onCurveStyleChange()" />'
 
 	html += '<select id="styleColor" onchange="onCurveStyleChange()">'
 	for (var c = 0; c < COLOR_OPTIONS.length; c++) {
@@ -568,20 +1005,20 @@ createMenu = function() {
 
 	html += '<select id="styleWidth" onchange="onCurveStyleChange()">'
 	for (var w = 0; w < WIDTH_OPTIONS.length; w++) {
-		var wSel = WIDTH_OPTIONS[w] === 2 ? ' selected' : ''
+		var wSel = WIDTH_OPTIONS[w] === 2 ? " selected" : ""
 		html += '<option value="' + WIDTH_OPTIONS[w] + '"' + wSel + '>Grosor ' + WIDTH_OPTIONS[w] + ' px</option>'
 	}
 	html += '</select></span>'
 
 	html += '<span class="lp-group"><span class="lp-label">Suavizado:</span> <select id="smoothMode" onchange="updateChart()">'
 	html += '<option value="none">Desactivado</option>'
-	html += '<option value="sg">Savitzky-Golay (cuadrático)</option>'
+	html += '<option value="sg">Savitzky-Golay</option>'
 	html += '<option value="ma">Promedio móvil</option>'
 	html += '</select>'
 
-	html += '<span class="lp-label">Ventana:</span> <select id="smoothWindow" onchange="updateChart()">'
+	html += '<select id="smoothWindow" onchange="updateChart()">'
 	for (var sw = 0; sw < SMOOTH_WINDOWS.length; sw++) {
-		var swSel = SMOOTH_WINDOWS[sw] === 15 ? ' selected' : ''
+		var swSel = SMOOTH_WINDOWS[sw] === 15 ? " selected" : ""
 		html += '<option value="' + SMOOTH_WINDOWS[sw] + '"' + swSel + '>' + SMOOTH_WINDOWS[sw] + ' pts</option>'
 	}
 	html += '</select>'
@@ -595,11 +1032,18 @@ createMenu = function() {
 	html += '</div>'
 
 	setContents("menu", html)
+	refreshPresetSelect("")
 
-	if (localStorage.getItem("input")) {
-		document.getElementById("input").value = localStorage.getItem("input")
+	if (previousState) {
+		applyStateObject(previousState, true)
+	} else {
+		try {
+			if (localStorage.getItem("input")) {
+				document.getElementById("input").value = localStorage.getItem("input")
+			}
+		} catch (e) {}
+		syncStyleControls()
 	}
-	syncStyleControls()
 }
 
 clearSelection = function() {
