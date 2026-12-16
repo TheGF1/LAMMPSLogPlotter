@@ -48,6 +48,9 @@ var LEGEND_POSITIONS = [
 	{ label: "Derecha afuera (vertical)", value: "right-out" },
 	{ label: "Arriba derecha (dentro)", value: "top-right" },
 	{ label: "Arriba izquierda (dentro)", value: "top-left" },
+	{ label: "Centro derecha (dentro)", value: "center-right" },
+	{ label: "Centro izquierda (dentro)", value: "center-left" },
+	{ label: "Centro (dentro)", value: "center" },
 	{ label: "Abajo derecha (dentro)", value: "bottom-right" },
 	{ label: "Abajo izquierda (dentro)", value: "bottom-left" },
 	{ label: "Ocultar leyenda", value: "none" }
@@ -335,8 +338,44 @@ function buildLegendAndMargins(dims, titleFontSize, tickFontSize, legendPos, leg
 		legendCfg.bgcolor = "rgba(255,255,255,0.88)"
 		legendCfg.bordercolor = "#222222"
 		legendCfg.borderwidth = 1
+	} else if (legendPos === "bottom-left") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.02
+		legendCfg.y = 0.02
+		legendCfg.xanchor = "left"
+		legendCfg.yanchor = "bottom"
+		legendCfg.bgcolor = "rgba(255,255,255,0.88)"
+		legendCfg.bordercolor = "#222222"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "center-right") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.98
+		legendCfg.y = 0.5
+		legendCfg.xanchor = "right"
+		legendCfg.yanchor = "middle"
+		legendCfg.bgcolor = "rgba(255,255,255,0.88)"
+		legendCfg.bordercolor = "#222222"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "center-left") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.02
+		legendCfg.y = 0.5
+		legendCfg.xanchor = "left"
+		legendCfg.yanchor = "middle"
+		legendCfg.bgcolor = "rgba(255,255,255,0.88)"
+		legendCfg.bordercolor = "#222222"
+		legendCfg.borderwidth = 1
+	} else if (legendPos === "center") {
+		legendCfg.orientation = "v"
+		legendCfg.x = 0.5
+		legendCfg.y = 0.5
+		legendCfg.xanchor = "center"
+		legendCfg.yanchor = "middle"
+		legendCfg.bgcolor = "rgba(255,255,255,0.88)"
+		legendCfg.bordercolor = "#222222"
+		legendCfg.borderwidth = 1
 	}
-
+	
 	return {
 		showlegend: showLegend,
 		legend: legendCfg,
