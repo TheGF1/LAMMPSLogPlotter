@@ -88,6 +88,8 @@ updateChart = function() {
 	localStorage.setItem('input', document.getElementById("input").value)
 
 	var xaxis = document.getElementById("xaxis")
+	var xlogEl = document.getElementById("xlog")
+	var isXLog = xlogEl ? xlogEl.checked : false
 	currentXValues = []
 	var datasets = []
 
@@ -111,6 +113,9 @@ updateChart = function() {
 	Plotly.newPlot("PlotlyTest", datasets,
 		{
 			margin: { t: 0 },
+			xaxis: {
+				type: isXLog ? 'log' : 'linear'
+			},
 			displayModeBar: false,
 			modeBarButtonsToRemove: ['sendDataToCloud','hoverCompareCartesian']
 		},
@@ -122,6 +127,11 @@ updateChart = function() {
 	    function(eventdata){  
 	    	var xmin = eventdata['xaxis.range[0]']
 	    	var xmax = eventdata['xaxis.range[1]']
+	    	var xlogCheck = document.getElementById("xlog")
+	    	if(xlogCheck && xlogCheck.checked) {
+	    		if(xmin !== undefined) xmin = Math.pow(10, xmin)
+	    		if(xmax !== undefined) xmax = Math.pow(10, xmax)
+	    	}
 	    	updateSummary(xmin, xmax)
 	    })
 	}
@@ -183,7 +193,8 @@ createMenu = function() {
 	for(var i in headers) {
 		htmlObject+='<option value="'+headers[i]+'">'+headers[i]+'</option>'
 	}
-	htmlObject+="</select><br>"
+	htmlObject+="</select>"
+	htmlObject += ' <label><input id="xlog" type="checkbox" onchange="updateChart()"> Log X (semilog)</label><br>'
 
 	for(var i in headers) {
 		htmlObject+='<input id='+headers[i]+' type="checkbox" onchange="updateChart()" value="'+headers[i]+'">'+headers[i]
